@@ -1,27 +1,24 @@
 import cron from "node-cron";
+import moment from "moment-timezone";
 import ReminderService from "./reminder.service.js";
-import moment from "moment";
 
 console.log("🔄 Reminder cron loaded");
 
-// Run every minute
+// Runs every minute
 cron.schedule("* * * * *", () => {
-  const now = moment();
-
-  console.log("⏳ Cron running at:", now.format());
+  const now = moment().tz("Asia/Kolkata");
+  console.log("⏳ Cron running at:", now.format("YYYY-MM-DD HH:mm:ss"));
 
   const reminders = ReminderService.getAllReminders();
 
   reminders.forEach((reminder) => {
-    const reminderTime = moment(reminder.time, "YYYY-MM-DD HH:mm");
+    if (reminder.status !== "pending") return;
 
-    if (
-      reminder.status === "pending" &&
-      now.isSameOrAfter(reminderTime)
-    ) {
-      console.log("⏰ REMINDER TRIGGERED:", reminder.title);
+    const reminderTime = moment(reminder.time).tz("Asia/Kolkata");
 
+    if (now.isSameOrAfter(reminderTime)) {
       reminder.status = "triggered";
+      console.log("⏰ REMINDER TRIGGERED:", reminder.title);
     }
   });
 });

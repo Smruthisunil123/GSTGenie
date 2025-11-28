@@ -77,6 +77,34 @@ export const generateRuleInsights = (invoice) => {
     }
   };
   
+  // backend/src/services/insights.service.js
+
+// ... (Ensure your existing imports and genAI initialization are at the top) ...
+
+// ✅ NEW: Function to generate the TAX-SAVING RECOMMENDATION
+export const generatePredictiveRecommendation = async (deficitAmount, expenseBreakdown) => {
+  // The expenseBreakdown object (e.g., { Services: 50000, Food: 1500 }) needs to be stringified
+  const expenseString = JSON.stringify(expenseBreakdown);
+
+  const prompt = `Act as the GST Genie Tax Consultant, a specialized AI for small Indian businesses. Your goal is to provide a single, actionable financial planning tip.
+
+  1. Analyze the user's need: The current **Tax Liability Deficit** (amount owed) is **₹${deficitAmount.toLocaleString()}**.
+  2. Evaluate the user's current spending context: The business's current expense distribution is: ${expenseString}.
+  3. Based on common business purchases and GST rules, translate the required deficit amount into a concrete, high-value purchase suggestion that would generate the necessary ITC.
+  4. Respond **only** with a single, unformatted JSON object containing three keys: "title", "message", and "priority" (set to "high").`;
+
+  const model = genAI.getGenerativeModel({ model: "gemini-2.0-flash" }); 
+
+  try {
+      const result = await model.generateContent(prompt);
+      const cleanJson = result.response.text().replace(/```json|```/g, "").trim();
+      return JSON.parse(cleanJson);
+  } catch (error) {
+      console.error("Predictive Agent Failed:", error);
+      return { title: "Error", message: "Recommendation service is unavailable.", priority: "low" };
+  }
+};
+
   // ✅ 3) FINAL COMBINED EXPORT — RULE-BASED + GEMINI
   export const generateInsights = async (invoice) => {
     const ruleBased = generateRuleInsights(invoice);

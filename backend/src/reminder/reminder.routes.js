@@ -1,11 +1,10 @@
-// src/reminder/reminder.routes.js
 import express from "express";
-import * as ReminderController from "./reminder.controller.js";
+import ReminderService from "./reminder.service.js";
 
 const router = express.Router();
 
-router.post("/", ReminderController.createReminder);
-router.get("/", ReminderController.getReminders);
-router.delete("/:id", ReminderController.deleteReminder);
+router.get("/", (req, res) => {
+  res.json(ReminderService.getAllReminders());
+});
 
 export default router;

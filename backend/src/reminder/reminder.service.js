@@ -1,32 +1,28 @@
-// src/reminder/reminder.service.js
-
 class ReminderService {
-    constructor() {
-      this.reminders = [];
-    }
-  
-    createReminder(data) {
-      const reminder = {
-        id: Date.now(),
-        title: data.title,
-        time: data.time,
-        status: "pending"
-      };
-      this.reminders.push(reminder);
-      return reminder;
-    }
-  
-    getAllReminders() {
-      return this.reminders;
-    }
-  
-    deleteReminder(id) {
-      const index = this.reminders.findIndex(r => r.id == id);
-      if (index === -1) return false;
-      this.reminders.splice(index, 1);
-      return true;
-    }
+  constructor() {
+    this.reminders = [];
   }
-  
-  export default new ReminderService();
-  
+
+  createReminder({ title, time, priority = "medium" }) {
+    const reminder = {
+      id: Date.now(),
+      title,
+      time,
+      priority,
+      status: "pending",
+    };
+
+    this.reminders.push(reminder);
+    return reminder;
+  }
+
+  getAllReminders() {
+    return this.reminders;
+  }
+
+  deleteReminder(id) {
+    this.reminders = this.reminders.filter((r) => r.id !== id);
+  }
+}
+
+export default new ReminderService();
