@@ -9,16 +9,19 @@ export const visionUpload = async (req, res) => {
       return res.status(400).json({ message: "No file uploaded" });
     }
 
+    // ✅ 1. Capture the 'type' (Sales/Purchase) sent from the Frontend Modal
+    const { type } = req.body;
+
     const filePath = req.file.path;
     console.log("🚀 Agent: Processing file...", filePath);
 
-    // 1️⃣ OCR
+    // 2. OCR Extraction
     const { parsed } = await extractWithVision(filePath);
 
-    // 2️⃣ Agent decision
+    // 3. Agent Decision Workflow
     const agentResult = runAgentWorkflow(parsed);
 
-    // ✅ CREATE REMINDER (THIS IS THE KEY PART)
+    // ✅ CREATE REMINDER (Logic retained)
     if (agentResult.status === "Action Required") {
       const reminderTime = new Date(Date.now() + 60 * 1000); // 1 minute later
 
@@ -33,13 +36,13 @@ export const visionUpload = async (req, res) => {
       console.log("✅ Reminder created:", reminder);
     }
 
-    // 3️⃣ GST calculation
+    // 4. GST Calculation (Fallback if specific tax amount not returned)
     const gstAmount =
       parsed.total && parsed.taxableValue
         ? (parsed.total - parsed.taxableValue).toFixed(2)
         : 0;
 
-    // 4️⃣ Save invoice
+    // 5. Construct & Save Invoice
     const newInvoice = {
       id: Date.now(),
       filePath,
@@ -52,15 +55,20 @@ export const visionUpload = async (req, res) => {
       status: agentResult.status,
       insights: agentResult.insights,
       agentLogs: agentResult.logs,
+
+      // ✅ CRITICAL FIX: Save the Type here!
+      // If frontend didn't send it, default to "Sales"
+      type: type || "Sales", 
     };
 
     invoicesDB.unshift(newInvoice);
 
-    console.log("✅ Agent Decision:", agentResult.status);
+    console.log(`✅ Invoice Saved as [${newInvoice.type}]:`, newInvoice.id);
 
     return res.status(200).json({
       message: "Agentic Workflow Completed",
       data: { parsed, workflow: agentResult },
+      invoice: newInvoice, // Returning this helps frontend update UI immediately
     });
   } catch (err) {
     console.error("visionUpload error:", err);

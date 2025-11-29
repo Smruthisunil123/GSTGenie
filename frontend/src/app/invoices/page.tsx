@@ -14,9 +14,10 @@ type BackendInvoice = {
   date: string;
   supplier: string;
   gstin: string;
-  totalAmount: string; // Backend sends "₹78500.00"
-  gstAmount: string;   // Backend sends "₹10650.93"
+  totalAmount: string; 
+  gstAmount: string;    
   status: string;
+  type: string; // ✅ Added Type
   insights: Insight[];
 };
 
@@ -26,13 +27,13 @@ export default function InvoicesPage() {
   const [toastMessage, setToastMessage] = useState("");
   const [showToast, setShowToast] = useState(false);
 
+  // ✅ New State for Toggling Views
+  const [activeTab, setActiveTab] = useState<"Sales" | "Purchase">("Sales");
+
   // -------- Fetch invoices from backend --------
   useEffect(() => {
     async function fetchInvoices() {
       try {
-        // ✅ FIX 1: Correct URL (Remove the extra '/api')
-        // The rewrite rule in next.config is '/api/flask/:path*' -> '...:5000/api/:path*'
-        // So we just need '/api/flask/invoices'
         const res = await fetch("/api/flask/invoices"); 
         
         if (!res.ok) throw new Error(`Fetch failed: ${res.status}`);
@@ -40,16 +41,16 @@ export default function InvoicesPage() {
         const data = await res.json();
 
         if (Array.isArray(data.invoices)) {
-          // ✅ FIX 2: Trust the Backend Data directly
-          // We don't need to re-calculate numbers here. The backend already formatted them.
           const formatted = data.invoices.map((inv: BackendInvoice): Invoice => ({
             id: inv.id,
             date: inv.date,
             supplier: inv.supplier,
             gstin: inv.gstin,
-            totalAmount: inv.totalAmount, // Use directly
-            gstAmount: inv.gstAmount,     // Use directly
+            totalAmount: inv.totalAmount, 
+            gstAmount: inv.gstAmount,     
             status: (inv.status as any) || "Processed",
+            // ✅ Map the type or default to Sales
+            type: (inv.type as "Sales" | "Purchase") || "Sales", 
             insights: inv.insights || [] 
           }));
 
@@ -74,7 +75,11 @@ export default function InvoicesPage() {
     setTimeout(() => setShowToast(false), 3000);
   };
 
-  const latestInsights = invoices.length > 0 ? invoices[0].insights : [];
+  // ✅ Filter Invoices based on Active Tab
+  const filteredInvoices = invoices.filter(inv => inv.type === activeTab);
+  
+  // Get insights only from the filtered view
+  const latestInsights = filteredInvoices.length > 0 ? filteredInvoices[0].insights : [];
 
   return (
     <div className="min-h-screen bg-slate-100 flex">
@@ -85,27 +90,47 @@ export default function InvoicesPage() {
           <div>
             <h1 className="text-xl font-semibold text-slate-800">Invoices</h1>
             <p className="text-xs text-slate-500 mt-1">
-              All invoices processed by your AI co-pilot. Upload to auto-extract
-              GST, vendor info & ITC.
+              All invoices processed by your AI co-pilot. Upload to auto-extract GST & ITC.
             </p>
           </div>
 
-          <button
-            onClick={() => setIsModalOpen(true)}
-            className="px-4 py-2 rounded-lg bg-blue-600 text-sm font-medium text-white hover:bg-blue-700 shadow-sm shadow-blue-500/40"
-          >
-            Upload Invoice
-          </button>
+          <div className="flex gap-4">
+             {/* ✅ View Toggles */}
+             <div className="bg-white p-1 rounded-lg border border-slate-300 flex shadow-sm">
+                <button 
+                  onClick={() => setActiveTab("Sales")}
+                  className={`px-4 py-1.5 rounded-md text-sm font-medium transition-all ${activeTab === "Sales" ? "bg-blue-50 text-blue-700 shadow-sm border border-blue-100" : "text-slate-500 hover:bg-slate-50"}`}
+                >
+                  Sales
+                </button>
+                <button 
+                  onClick={() => setActiveTab("Purchase")}
+                  className={`px-4 py-1.5 rounded-md text-sm font-medium transition-all ${activeTab === "Purchase" ? "bg-green-50 text-green-700 shadow-sm border border-green-100" : "text-slate-500 hover:bg-slate-50"}`}
+                >
+                  Purchase
+                </button>
+            </div>
+
+            <button
+              onClick={() => setIsModalOpen(true)}
+              className={`px-4 py-2 rounded-lg text-sm font-medium text-white shadow-sm shadow-blue-500/40 transition-colors ${activeTab === 'Sales' ? 'bg-blue-600 hover:bg-blue-700' : 'bg-green-600 hover:bg-green-700'}`}
+            >
+              Upload {activeTab} Invoice
+            </button>
+          </div>
         </div>
 
         <InsightsPanel insights={latestInsights} />
 
-        <InvoiceTable invoices={invoices} />
+        {/* ✅ Pass Filtered Invoices */}
+        <InvoiceTable invoices={filteredInvoices} />
 
         <UploadInvoiceModal
           isOpen={isModalOpen}
           onClose={() => setIsModalOpen(false)}
           onAddInvoice={handleAddInvoice}
+          // ✅ Pass the active type so the modal knows what we are uploading
+          defaultType={activeTab} 
         />
 
         <Toast

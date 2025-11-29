@@ -21,7 +21,7 @@ const items: Item[] = [
   { label: "Invoices", href: "/invoices", icon: <FileText size={18} /> },
   { label: "Filings", href: "/filings", icon: <FileSpreadsheet size={18} /> },
   { label: "Reports", href: "/reports", icon: <BarChart2 size={18} /> },
-  { label: "Insights", href: "/insights", icon: <Lightbulb size={18} /> },
+  // { label: "Insights", href: "/insights", icon: <Lightbulb size={18} /> },
 ];
 
 export default function Sidebar() {

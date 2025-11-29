@@ -7,7 +7,7 @@ import {
 } from 'recharts';
 import { Invoice } from "../../types/invoice";
 
-// Initial Data (Hybrid approach: provides history)
+// Initial Data (Hybrid approach: provides history + live slot)
 const BASELINE_DATA = [
   { name: 'Jan', liability: 4000, itc: 2400 }, { name: 'Feb', liability: 3000, itc: 1398 }, 
   { name: 'Mar', liability: 9800, itc: 9000 }, { name: 'Apr', liability: 3908, itc: 2800 }, 
@@ -18,19 +18,14 @@ const BASELINE_DATA = [
   { name: 'Dec', liability: 0, itc: 0 }, 
 ];
 
-const COLORS = ['#0088FE', '#00C49F', '#FFBB28', '#FF8042'];
+const COLORS = ['#0088FE', '#00C49F', '#FFBB28', '#FF8042', '#8884d8'];
 
-type Recommendation = {
-    title: string;
-    message: string;
-    color: 'green' | 'red' | 'blue' | 'gray';
-};
-
+// ✅ PREDICTIVE AGENT LOGIC
 const getDeficitRecommendation = (netPayable: number) => {
     if (netPayable <= 0) {
         return {
             title: "Balance Favorable",
-            message: "Your total ITC covers all estimated tax liability. No action is required.",
+            message: "Your total ITC fully covers all tax liability. No urgent action is required.",
             color: "green"
         };
     }
@@ -52,98 +47,112 @@ const getDeficitRecommendation = (netPayable: number) => {
     };
 };
 
-
 export default function ReportsContent() {
   const [chartData, setChartData] = useState(BASELINE_DATA);
-  const [totalITC, setTotalITC] = useState(0);
   const [pieData, setPieData] = useState<any[]>([]);
   
-  const [monthlySales, setMonthlySales] = useState(200000); 
-
-  // Local Storage Logic
-  useEffect(() => { localStorage.setItem("userSalesInput", monthlySales.toString()); }, [monthlySales]);
-  useEffect(() => { 
-    const saved = localStorage.getItem("userSalesInput");
-    if (saved) setMonthlySales(parseFloat(saved));
-  }, []);
+  // Real Data State
+  const [totalSalesVal, setTotalSalesVal] = useState(0);
+  const [totalLiability, setTotalLiability] = useState(0);
+  const [totalITC, setTotalITC] = useState(0);
 
   // Primary Data Fetch & Calculation Loop
   useEffect(() => {
     async function calculateLiveMetrics() {
       try {
-        const res = await fetch('/api/invoices');
+        const res = await fetch('/api/flask/invoices');
         const data = await res.json();
         
-        if (data.invoices) {
-          let currentITC = 0;
-          const categories: Record<string, number> = { "Services": 0, "General": 0 };
-          const liveChartData = JSON.parse(JSON.stringify(BASELINE_DATA));
+        if (Array.isArray(data.invoices)) {
+          let calcITC = 0;
+          let calcLiability = 0;
+          let calcSalesTotal = 0;
 
-          data.invoices.forEach((inv: Invoice) => {
+          const categories: Record<string, number> = { "General": 0 };
+          
+          // 1. Process Invoices
+          const processedInvoices = data.invoices.map((inv: any) => ({
+             ...inv,
+             type: inv.type || "Sales" // Default to Sales if missing
+          }));
+
+          processedInvoices.forEach((inv: any) => {
             const gstVal = parseFloat(inv.gstAmount?.replace(/[₹,]/g, '') || "0");
             const totalVal = parseFloat(inv.totalAmount?.replace(/[₹,]/g, '') || "0");
-            currentITC += gstVal;
 
-            const sup = (inv.supplier || "").toLowerCase();
-            if (sup.includes('tech') || sup.includes('dell')) categories["Electronics"] = (categories["Electronics"] || 0) + totalVal;
-            else if (sup.includes('uber')) categories["Travel"] = (categories["Travel"] || 0) + totalVal;
-            else if (sup.includes('starbucks') || sup.includes('lays')) categories["Food"] = (categories["Food"] || 0) + totalVal;
-            else categories["Services"] += totalVal;
+            if (inv.type === "Purchase") {
+                // ✅ ITC Logic (Purchase Only)
+                calcITC += gstVal;
 
-            const monthIndex = new Date(inv.date).getMonth();
-            if (liveChartData[monthIndex]) liveChartData[monthIndex].itc += gstVal;
-            else if (liveChartData[10]) liveChartData[10].itc += gstVal;
+                // Pie Chart Logic (Expense Categorization)
+                const sup = (inv.supplier || "").toLowerCase();
+                if (sup.includes('tech') || sup.includes('dell') || sup.includes('apple')) 
+                    categories["Electronics"] = (categories["Electronics"] || 0) + totalVal;
+                else if (sup.includes('uber') || sup.includes('ola')) 
+                    categories["Travel"] = (categories["Travel"] || 0) + totalVal;
+                else if (sup.includes('food') || sup.includes('restaurant')) 
+                    categories["Food"] = (categories["Food"] || 0) + totalVal;
+                else 
+                    categories["Services"] = (categories["Services"] || 0) + totalVal;
+
+            } else {
+                // ✅ Liability Logic (Sales Only)
+                calcLiability += gstVal;
+                calcSalesTotal += totalVal;
+            }
           });
 
-          // Liability Logic
-          const liabilityAmount = monthlySales * 0.18;
-          if (liveChartData[10]) liveChartData[10].liability = liabilityAmount;
+          // 2. Update Charts (Injecting real totals into 'Nov' slot for demo)
+          const liveChartData = JSON.parse(JSON.stringify(BASELINE_DATA));
+          // Assuming current month is Nov for this view
+          if (liveChartData[10]) {
+              liveChartData[10].liability = calcLiability;
+              liveChartData[10].itc = calcITC;
+          }
 
-          setTotalITC(currentITC); 
-          setChartData(liveChartData);
-          
+          // 3. Update Pie Data
           const newPie = Object.keys(categories)
-            .filter(k => categories[k] > 0)
+            .filter(k => categories[k] > 0 && k !== "General")
             .map(k => ({ name: k, value: categories[k] }));
+
+          // 4. Update State
+          setTotalITC(calcITC);
+          setTotalLiability(calcLiability);
+          setTotalSalesVal(calcSalesTotal);
+          setChartData(liveChartData);
           setPieData(newPie);
         }
       } catch (e) { console.error(e); }
     }
     calculateLiveMetrics();
-  }, [monthlySales]);
+  }, []);
 
-  const currentLiability = monthlySales * 0.18;
-  const netPayable = Math.max(0, currentLiability - totalITC);
-  
+  const netPayable = Math.max(0, totalLiability - totalITC);
   const recommendation = getDeficitRecommendation(netPayable);
 
   return (
-    // NOTE: Outer div for the component is removed, the padding is applied in page.tsx
     <>
       <header className="mb-8 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
         <div>
           <h1 className="text-2xl font-bold text-slate-800">Tax Liability Report</h1>
           <p className="text-slate-500 text-sm">Input Tax Credit vs. Output Liability</p>
         </div>
-        {/* Sales Input Box */}
+        
+        {/* Sales Value Display (Read-Only calculated from DB) */}
         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex items-center gap-4">
           <div className="text-right">
-              <p className="text-xs font-bold text-slate-500 uppercase">November Sales</p>
-              <p className="text-[10px] text-slate-400">Enter Total Sales Amount</p>
+              <p className="text-xs font-bold text-slate-500 uppercase">Total Sales Value</p>
+              <p className="text-[10px] text-slate-400">Calculated from Invoices</p>
           </div>
           <div className="relative">
-            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 font-bold">₹</span>
-            <input 
-              type="number" 
-              value={monthlySales}
-              onChange={(e) => setMonthlySales(Number(e.target.value))}
-              className="pl-6 pr-4 py-2 w-40 border border-slate-300 rounded-lg text-right font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all"
-            />
+            <span className="text-lg font-bold text-slate-700">
+               ₹{totalSalesVal.toLocaleString('en-IN', { maximumFractionDigits: 0 })}
+            </span>
           </div>
         </div>
       </header>
 
-      {/* PREDICITIVE RECOMMENDATION CARD */}
+      {/* PREDICTIVE RECOMMENDATION CARD */}
       <div className={`mb-8 p-6 rounded-xl border transition-all ${recommendation.color === 'green' ? 'bg-emerald-50 border-emerald-300' : 'bg-red-50 border-red-300'}`}>
           <h3 className="text-sm font-bold uppercase tracking-wider mb-2 flex items-center gap-2">
               <span className="text-xl">{recommendation.color === 'green' ? '🎉' : '💡'}</span>
@@ -152,31 +161,37 @@ export default function ReportsContent() {
           <p className="text-base text-slate-700">{recommendation.message}</p>
       </div>
 
-
       {/* KPIs */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+        {/* Liability Card */}
         <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm relative overflow-hidden">
           <div className="absolute top-0 left-0 w-1 h-full bg-red-500"></div>
           <p className="text-xs font-bold text-slate-400 uppercase tracking-wider">Tax Liability (Output)</p>
-          <h3 className="text-3xl font-bold text-red-600 mt-2">₹{currentLiability.toLocaleString()}</h3>
-          <p className="text-xs text-slate-400 mt-1">18% of Sales</p>
+          <h3 className="text-3xl font-bold text-red-600 mt-2">₹{totalLiability.toLocaleString('en-IN', { maximumFractionDigits: 0 })}</h3>
+          <p className="text-xs text-slate-400 mt-1">From Sales Invoices</p>
         </div>
+        
+        {/* ITC Card */}
         <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm relative overflow-hidden">
           <div className="absolute top-0 left-0 w-1 h-full bg-green-500"></div>
           <p className="text-xs font-bold text-slate-400 uppercase tracking-wider">ITC Available (Input)</p>
-          <h3 className="text-3xl font-bold text-green-600 mt-2">₹{totalITC.toLocaleString()}</h3>
-          <p className="text-xs text-slate-400 mt-1">From Uploaded Bills</p>
+          <h3 className="text-3xl font-bold text-green-600 mt-2">₹{totalITC.toLocaleString('en-IN', { maximumFractionDigits: 0 })}</h3>
+          <p className="text-xs text-slate-400 mt-1">From Purchase Invoices</p>
         </div>
+        
+        {/* Net Payable Card */}
         <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm relative overflow-hidden">
           <div className="absolute top-0 left-0 w-1 h-full bg-blue-600"></div>
           <p className="text-xs font-bold text-slate-400 uppercase tracking-wider">Net Tax Payable</p>
-          <h3 className="text-3xl font-bold text-blue-700 mt-2">₹{netPayable.toLocaleString()}</h3>
+          <h3 className="text-3xl font-bold text-blue-700 mt-2">₹{netPayable.toLocaleString('en-IN', { maximumFractionDigits: 0 })}</h3>
           <p className="text-xs text-slate-400 mt-1">Cash to be paid</p>
         </div>
       </div>
 
       {/* Charts */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+        
+        {/* Bar Chart */}
         <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm h-[400px]">
           <h3 className="text-lg font-bold text-slate-800 mb-6">Tax Trend (Yearly)</h3>
           <ResponsiveContainer width="100%" height="85%">
@@ -186,24 +201,30 @@ export default function ReportsContent() {
               <YAxis fontSize={12} axisLine={false} tickLine={false}/>
               <Tooltip cursor={{fill: '#f8fafc'}} />
               <Legend />
-              <Bar dataKey="liability" name="Liability" fill="#ef4444" radius={[4,4,0,0]} />
-              <Bar dataKey="itc" name="ITC Claimed" fill="#22c55e" radius={[4,4,0,0]} />
+              <Bar dataKey="liability" name="Liability (Sales)" fill="#ef4444" radius={[4,4,0,0]} />
+              <Bar dataKey="itc" name="ITC (Purchases)" fill="#22c55e" radius={[4,4,0,0]} />
             </BarChart>
           </ResponsiveContainer>
         </div>
+
+        {/* Pie Chart */}
         <div className="bg-white p-6 rounded-xl border shadow-sm h-[400px]">
-          <h3 className="text-lg font-bold text-slate-800 mb-6">Expense Breakdown</h3>
+          <h3 className="text-lg font-bold text-slate-800 mb-6">Expense Breakdown (Purchases)</h3>
           {pieData.length > 0 ? (
             <ResponsiveContainer width="100%" height="85%">
               <PieChart>
                 <Pie data={pieData} cx="50%" cy="50%" innerRadius={60} outerRadius={100} paddingAngle={5} dataKey="value">
                   {pieData.map((entry, index) => <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />)}
                 </Pie>
-                <Tooltip />
+                <Tooltip formatter={(value) => `₹${value}`} />
                 <Legend verticalAlign="bottom"/>
               </PieChart>
             </ResponsiveContainer>
-          ) : <div className="flex h-full items-center justify-center text-slate-400">No Expenses Yet</div>}
+          ) : (
+            <div className="flex h-full items-center justify-center text-slate-400">
+                <p>Add Purchase invoices to see breakdown</p>
+            </div>
+          )}
         </div>
       </div>
     </>
